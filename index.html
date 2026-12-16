@@ -169,6 +169,17 @@ const ICE = [
   {urls: 'stun:stun1.l.google.com:19302'}
 ];
 const TURN = [];
+// Relay (TURN) from Metered.ca: fetched at start so calls work on mobile networks.
+const METERED = {app: 'chakwesha-familyline', key: 'ee87a6278647bd3988c4d4eeb2cc0f9af010'};
+async function iceServers() {
+  if (!METERED.app || !METERED.key) return ICE.concat(TURN);
+  try {
+    const r = await fetch('https://' + METERED.app + '.metered.live/api/v1/turn/credentials?apiKey=' + METERED.key);
+    const list = await r.json();
+    if (Array.isArray(list) && list.length) return ICE.concat(list, TURN);
+  } catch (e) { console.warn('relay fetch failed', e); }
+  return ICE.concat(TURN);
+}
 // ---------------------------------------------------------------------------
 
 const $ = s => document.querySelector(s);
@@ -182,6 +193,7 @@ const ini = n => esc((String(n || '?').trim()[0] || '?').toUpperCase());
 const tm = t => new Date(t).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
 const dayOf = t => new Date(t).toDateString();
 
+let hostClosed = false, blocked = false;
 let mode = null, peer = null, me = {}, contacts = {}, active = null, call = null, localStream = null, denied = false, dialT = null, online = false;
 const conns = {};
 
@@ -216,15 +228,15 @@ function notify(title, body) {
 }
 
 // ---------- peer ----------
-function makePeer(id) {
+async function makePeer(id) {
   if (!window.Peer) { fatal('Could not load the calling library. Check your internet connection and reload.'); return null; }
-  const opts = {config: {iceServers: ICE.concat(TURN)}};
+  const opts = {config: {iceServers: await iceServers()}};
   const p = id ? new Peer(id, opts) : new Peer(opts);
   p.on('open', () => { setNet(true); if (mode === 'guest') dial(); });
   p.on('disconnected', () => { setNet(false); setTimeout(() => { if (!p.destroyed && p.disconnected) p.reconnect(); }, 2500); });
   p.on('error', e => {
     if (e.type === 'unavailable-id') fatal('Family Line is already open in another window or tab. Close this one and use the other.');
-    else if (e.type === 'peer-unavailable') { if (mode === 'guest') renderHead(); }
+    else if (e.type === 'peer-unavailable') { if (mode === 'guest') { hostClosed = true; renderHead(); } }
     else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) setNet(false);
     else console.warn('peer error', e.type, e);
   });
@@ -234,14 +246,14 @@ function makePeer(id) {
 const isOn = cid => { const c = conns[cid]; return !!(c && c.open && c._ok); };
 
 // ---------- host (you) ----------
-function startHost() {
+async function startHost() {
   mode = 'host'; me = S.get('host'); contacts = S.get('chats', {});
   $('#app').classList.remove('guest'); show('app');
   $('#meName').textContent = me.name;
   $('#inviteLink').value = inviteLink();
   active = Object.keys(contacts)[0] || null;
   render();
-  peer = makePeer(me.id);
+  peer = await makePeer(me.id);
   if (!peer) return;
   peer.on('connection', c => {
     c.on('data', d => hostData(c, d));
@@ -282,22 +294,23 @@ function dropConn(c) {
 }
 
 // ---------- guest (family) ----------
-function startGuest() {
+async function startGuest() {
   mode = 'guest'; me = S.get('guest'); contacts = S.get('chats', {});
   if (!contacts.host) contacts.host = {name: me.hname || 'Family', msgs: [], unread: 0};
   active = 'host';
   $('#app').classList.add('guest'); show('app');
   render();
-  peer = makePeer();
+  peer = await makePeer();
 }
 function dial() {
   if (denied || isOn('host') || !peer || peer.disconnected || peer.destroyed) return;
   clearTimeout(dialT);
+  hostClosed = false;
   const c = peer.connect(me.host, {reliable: true});
   c.on('open', () => c.send({t: 'hello', key: me.key, gid: me.gid, name: me.name}));
   c.on('data', d => {
     if (d && d.t === 'welcome') {
-      c._ok = true; conns.host = c;
+      c._ok = true; conns.host = c; blocked = false; hostClosed = false;
       contacts.host.name = String(d.name || 'Family').slice(0, 40);
       me.hname = contacts.host.name; S.set('guest', me);
       save(); flush('host'); render();
@@ -309,7 +322,7 @@ function dial() {
   });
   c.on('close', () => { if (conns.host === c) delete conns.host; if (call && !call.t0) endCall('Call ended'); render(); retry(); });
   c.on('error', () => {});
-  setTimeout(() => { if (!c._ok) { try { c.close(); } catch (e) {} retry(); } }, 9000);
+  setTimeout(() => { if (!c._ok) { if (!hostClosed) blocked = true; renderHead(); try { c.close(); } catch (e) {} retry(); } }, 12000);
 }
 function retry() { if (denied || mode !== 'guest') return; clearTimeout(dialT); dialT = setTimeout(dial, 5000); }
 
@@ -462,7 +475,11 @@ function renderHead() {
   let st = '';
   if (c) {
     if (isOn(active)) st = 'Online';
-    else if (mode === 'guest') st = denied ? 'Link expired. Ask for a new link.' : (online ? 'Offline. Messages will send when ' + c.name + ' is back.' : 'Connecting…');
+    else if (mode === 'guest') st = denied ? 'Link expired. Ask for a new link.'
+      : !online ? 'Connecting…'
+      : hostClosed ? c.name + "'s app is closed. Messages will send when it is open."
+      : blocked ? 'Can\'t get through to ' + c.name + '. Trying again…'
+      : 'Connecting to ' + c.name + '…';
     else st = 'Offline. Messages will send when they open the app.';
   }
   $('#chatStatus').textContent = st;
