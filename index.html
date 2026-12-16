@@ -304,8 +304,10 @@ async function startGuest() {
   render();
   peer = await makePeer();
 }
+let dialing = false;
 function dial() {
-  if (denied || isOn('host') || !peer || peer.disconnected || peer.destroyed) return;
+  if (dialing || denied || isOn('host') || !peer || peer.disconnected || peer.destroyed) return;
+  dialing = true; setTimeout(() => dialing = false, 12500);
   clearTimeout(dialT);
   hostClosed = false;
   const c = peer.connect(me.host, {reliable: true});
@@ -462,7 +464,7 @@ $('#soundBtn').addEventListener('click', () => {
   a.play().then(() => $('#soundBtn').classList.add('hide')).catch(() => toast('Could not start sound. Check the volume.'));
   try { actx && actx.resume(); } catch (e) {}
 });
-window.FL = {get call() { return call; }, get stream() { return localStream; }};
+window.FL = {get call() { return call; }, get stream() { return localStream; }, get peer() { return peer; }};
 function tick() { if (!call || !call.t0) return; $('#callState').textContent = fmtDur(Date.now() - call.t0); setTimeout(tick, 1000); }
 function showCall(state, incoming) {
   const n = contacts[call.cid].name;
@@ -587,6 +589,36 @@ if (jm) {
 } else if (host) startHost();
 else if (guest && guest.name) startGuest();
 else show('setup');
+
+// Watchdog: keeps the line alive after sleep, network changes or a dropped server link.
+let fixing = false;
+async function heal() {
+  if (fixing || !mode) return;
+  fixing = true;
+  try {
+    if (!peer || peer.destroyed) {
+      setNet(false);
+      peer = await makePeer(mode === 'host' ? me.id : undefined);
+      if (peer && mode === 'host') peer.on('connection', c => {
+        c.on('data', d => hostData(c, d));
+        c.on('close', () => dropConn(c));
+        c.on('error', () => dropConn(c));
+        setTimeout(() => { if (!c._ok) try { c.close(); } catch (e) {} }, 12000);
+      });
+    } else if (peer.disconnected) {
+      setNet(false);
+      try { peer.reconnect(); } catch (e) { try { peer.destroy(); } catch (x) {} }
+    } else if (mode === 'guest' && !isOn('host') && !denied) {
+      const c = conns.host;
+      if (!c || !c.open) dial();
+    }
+    for (const [id, c] of Object.entries(conns)) if (!c.open) { delete conns[id]; render(); }
+  } finally { fixing = false; }
+}
+setInterval(heal, 6000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) heal(); });
+addEventListener('online', heal);
+addEventListener('focus', heal);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
