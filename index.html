@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Family Line</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#23305e">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff6ef,#141a33);--panel:light-dark(#ffffff,#1d2547);--ink:light-dark(#1b2140,#f2efe9);--mute:light-dark(#6b6f86,#a3a8c3);--line:light-dark(#ece3da,#2c3561);--brand:#23305e;--acc:#ff7a59;--ok:#2fa36b;--mine:light-dark(#23305e,#3a4a8f);--theirs:light-dark(#ffe9df,#2a3360)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow:hidden}
+button,input{font:inherit}
+button{cursor:pointer;border:0;border-radius:12px;min-height:44px;padding:0 18px;font-weight:700}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input{min-height:46px;border:2px solid var(--line);border-radius:12px;padding:0 14px;background:var(--panel);color:var(--ink);font-size:16px;width:100%}
+.pri{background:var(--acc);color:#fff}.sec{background:var(--line);color:var(--ink)}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.gate{height:100%;display:grid;place-items:center;padding:20px;background:var(--brand);color:#fff6ef}
+.gate form{width:min(440px,100%);display:grid;gap:14px}
+.gate h1{font-size:44px;line-height:1.05;margin:0 0 4px;font-weight:800}
+.gate p{margin:0;color:#d9dcf0}
+.gate input{background:#fff6ef;color:#1b2140;border-color:transparent}
+.bubbles{display:flex;gap:10px;margin-bottom:10px}.bubbles i{width:54px;height:40px;border-radius:20px 20px 20px 6px;background:var(--acc)}.bubbles i+i{background:#fff6ef;border-radius:20px 20px 6px 20px;width:70px}
+</style>
+<section class="gate hide" id="setup">
+  <form id="setupForm">
+    <div class="bubbles"><i></i><i></i></div>
+    <h1>Family Line</h1>
+    <p>Your private line for texting and voice calls. Set up your name, then send the invite link to your family.</p>
+    <input id="setupName" placeholder="Your name, e.g. Dad" maxlength="40" required autocomplete="name">
+    <button class="pri" type="submit">Start my line</button>
+  </form>
+</section>
+<section class="gate hide" id="join">
+  <form id="joinForm">
+    <div class="bubbles"><i></i><i></i></div>
+    <h1 id="joinTitle">You're invited</h1>
+    <p>Type your name to start texting and calling. You only do this once on this device.</p>
+    <input id="joinName" placeholder="Your name" maxlength="40" required autocomplete="name">
+    <button class="pri" type="submit">Join</button>
+  </form>
+</section>
+
+<style>
+#app{height:100%;display:grid;grid-template-columns:320px minmax(0,1fr)}
+#app.guest{grid-template-columns:minmax(0,1fr)}
+#app.guest aside{display:none}
+aside{background:var(--brand);color:#fff6ef;display:flex;flex-direction:column;overflow:auto}
+.me{padding:20px 18px 10px;display:flex;align-items:center;gap:10px}
+.me b{font-size:22px;flex:1}
+.net{font-size:13px;color:#c7cbe6;display:flex;align-items:center;gap:6px}
+.dot{width:10px;height:10px;border-radius:50%;background:#8a8fae;flex:none}.dot.on{background:#4ade80}
+.invite{margin:8px 14px 14px;padding:14px;border-radius:16px;background:#2e3d75;display:grid;gap:10px}
+.invite h2{margin:0;font-size:17px}.invite p{margin:0;font-size:13px;color:#c7cbe6}
+.invite input{background:#1b2550;color:#fff6ef;border-color:#3d4c88;font-size:13px;min-height:40px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row button{flex:1}
+.invite .sec{background:#3d4c88;color:#fff6ef}
+.clist{list-style:none;margin:0;padding:0 8px 16px}
+.clist li button{width:100%;display:flex;align-items:center;gap:10px;background:transparent;color:inherit;text-align:left;padding:10px;border-radius:14px;min-height:60px}
+.clist li button.act{background:#33427e}
+.av{width:40px;height:40px;border-radius:50%;background:var(--acc);display:grid;place-items:center;font-weight:800;color:#fff;flex:none;position:relative}
+.av .dot{position:absolute;right:-1px;bottom:-1px;border:2px solid var(--brand)}
+.cn{flex:1;overflow:hidden}.cn b{display:block}.cn small{display:block;color:#c7cbe6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{background:var(--acc);color:#fff;border-radius:999px;font-size:12px;padding:1px 8px;font-weight:800}
+.empty-c{padding:6px 20px;color:#c7cbe6;font-size:14px}
+.foot{margin-top:auto;padding:12px 18px;display:flex;gap:8px;flex-wrap:wrap}
+.foot button{background:transparent;color:#c7cbe6;min-height:36px;padding:0 8px;font-weight:600;font-size:14px}
+main{display:flex;flex-direction:column;height:100%;overflow:hidden}
+header.chat{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:2px solid var(--line);background:var(--panel)}
+header.chat .av .dot{border-color:var(--panel)}
+.who{flex:1}.who b{display:block;font-size:19px}.who small{color:var(--mute)}
+#callBtn{background:var(--ok);color:#fff;display:flex;align-items:center;gap:8px}
+#callBtn:disabled{opacity:.45;cursor:not-allowed}
+#backBtn{display:none;background:transparent;color:var(--ink);padding:0 8px}
+#msgs{flex:1;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:6px}
+.m{max-width:min(78%,560px);padding:9px 14px;border-radius:18px;white-space:pre-wrap;overflow-wrap:anywhere}
+.m.me{align-self:flex-end;background:var(--mine);color:#fff;border-bottom-right-radius:6px}
+.m.them{align-self:flex-start;background:var(--theirs);border-bottom-left-radius:6px}
+.m small{display:block;font-size:12px;opacity:.75;text-align:right;margin-top:2px}
+.m.sys{align-self:center;background:transparent;color:var(--mute);font-size:13px;padding:4px}
+.day{align-self:center;font-size:13px;color:var(--mute);margin:8px 0}
+.hint{margin:auto;text-align:center;color:var(--mute);max-width:360px}
+.hint b{display:block;font-size:22px;color:var(--ink);margin-bottom:6px}
+form.comp{display:flex;gap:10px;padding:12px 14px;border-top:2px solid var(--line);background:var(--panel)}
+form.comp input{border-radius:24px}
+form.comp button{border-radius:24px}
+@media(max-width:760px){
+  #app{grid-template-columns:minmax(0,1fr)}
+  #app.inchat aside{display:none}
+  #app:not(.inchat):not(.guest) main{display:none}
+  #app:not(.guest) #backBtn{display:block}
+}
+</style>
+<div id="app" class="hide">
+  <aside>
+    <div class="me"><b id="meName"></b><span class="net"><span class="dot" id="netDot"></span><span id="netTxt">Connecting</span></span></div>
+    <div class="invite">
+      <h2>Invite link</h2>
+      <p>Send this link by WhatsApp or SMS. Whoever opens it can text and call you while this app is open.</p>
+      <input id="inviteLink" readonly aria-label="Invite link">
+      <div class="row"><button class="pri" id="copyBtn" type="button">Copy link</button><button class="sec" id="newLinkBtn" type="button">New link</button></div>
+    </div>
+    <ul class="clist" id="clist"></ul>
+    <div class="foot"><button id="notifBtn" type="button">Turn on notifications</button><button id="renameBtn" type="button">Change my name</button></div>
+  </aside>
+  <main>
+    <header class="chat">
+      <button id="backBtn" type="button" aria-label="Back">&#8592;</button>
+      <div class="av" id="chatAv"></div>
+      <div class="who"><b id="chatName"></b><small id="chatStatus"></small></div>
+      <button id="callBtn" type="button" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>Call</button>
+    </header>
+    <div id="msgs" aria-live="polite"></div>
+    <form class="comp" id="comp">
+      <input id="text" placeholder="Type a message" autocomplete="off" maxlength="4000" aria-label="Message">
+      <button class="pri" type="submit">Send</button>
+    </form>
+  </main>
+</div>
+
+<style>
+.ov{position:fixed;inset:0;background:rgba(15,20,45,.92);color:#fff6ef;display:grid;place-items:center;padding:20px;z-index:10}
+.ov .box{text-align:center;display:grid;gap:16px;justify-items:center}
+.ov .big{width:120px;height:120px;border-radius:50%;background:var(--acc);display:grid;place-items:center;font-size:48px;font-weight:800;animation:pulse 1.6s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,122,89,.6)}100%{box-shadow:0 0 0 30px rgba(255,122,89,0)}}
+.ov h2{margin:0;font-size:32px;line-height:1.05}
+.ov p{margin:0;color:#c7cbe6;font-size:18px}
+.ov .row{gap:14px}
+.ov button{min-width:130px;min-height:56px;border-radius:28px;font-size:17px}
+.red{background:#e5484d;color:#fff}.green{background:var(--ok);color:#fff}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#1b2140;color:#fff;padding:10px 18px;border-radius:12px;z-index:20;max-width:90vw;text-align:center}
+#fatal{position:fixed;inset:0;background:var(--brand);color:#fff6ef;display:grid;place-items:center;padding:24px;text-align:center;font-size:20px;z-index:30}
+</style>
+<div class="ov hide" id="callOv">
+  <div class="box">
+    <div class="big" id="callAv"></div>
+    <h2 id="callName"></h2>
+    <p id="callState"></p>
+    <div class="row" id="inBtns"><button class="red" id="declineBtn" type="button">Decline</button><button class="green" id="acceptBtn" type="button">Answer</button></div>
+    <div class="row hide" id="liveBtns"><button class="sec" id="muteBtn" type="button">Mute</button><button class="red" id="hangBtn" type="button">Hang up</button></div>
+  </div>
+</div>
+<audio id="remote" autoplay playsinline></audio>
+<div id="toast" class="hide" role="status"></div>
+<div id="fatal" class="hide"></div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+{
+// ---------------------------------------------------------------------------
+// Connection settings. STUN works on most home and office networks.
+// If voice calls fail on some mobile networks, add a TURN server here, e.g.
+// {urls:'turn:YOUR-SERVER:3478', username:'USER', credential:'PASS'}
+// (free TURN accounts are available from providers such as metered.ca).
+const ICE = [
+  {urls: 'stun:stun.l.google.com:19302'},
+  {urls: 'stun:stun1.l.google.com:19302'}
+];
+const TURN = [];
+// ---------------------------------------------------------------------------
+
+const $ = s => document.querySelector(s);
+const S = {
+  get(k, d) { try { const v = localStorage.getItem('fl_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('fl_' + k, JSON.stringify(v)); } catch (e) {} }
+};
+const rid = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''); };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ini = n => esc((String(n || '?').trim()[0] || '?').toUpperCase());
+const tm = t => new Date(t).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+const dayOf = t => new Date(t).toDateString();
+
+let mode = null, peer = null, me = {}, contacts = {}, active = null, call = null, localStream = null, denied = false, dialT = null, online = false;
+const conns = {};
+
+const save = () => {
+  for (const c of Object.values(contacts)) if (c.msgs.length > 500) c.msgs = c.msgs.slice(-500);
+  S.set('chats', contacts);
+};
+function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.remove('hide'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.add('hide'), 3500); }
+function fatal(t) { const el = $('#fatal'); el.textContent = t; el.classList.remove('hide'); }
+function setNet(on) { online = on; $('#netDot').classList.toggle('on', on); $('#netTxt').textContent = on ? 'Online' : 'Reconnecting'; renderHead(); }
+function show(id) { for (const x of ['setup', 'join', 'app']) $('#' + x).classList.toggle('hide', x !== id); }
+
+// ---------- sound ----------
+let actx = null, ringT = null;
+function tone(f, d, v = 0.15) {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = f; g.gain.value = v; o.connect(g); g.connect(actx.destination);
+    o.start(); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + d); o.stop(actx.currentTime + d);
+  } catch (e) {}
+}
+function ring(kind) {
+  stopRing();
+  const once = () => { if (kind === 'in') { tone(880, .35); setTimeout(() => tone(660, .35), 400); } else tone(440, 1, .08); };
+  once(); ringT = setInterval(once, kind === 'in' ? 1600 : 3000);
+}
+function stopRing() { clearInterval(ringT); ringT = null; }
+function notify(title, body) {
+  if (!document.hidden) return;
+  try { if (Notification.permission === 'granted') new Notification(title, {body, icon: 'icon-192.png'}); } catch (e) {}
+}
+
+// ---------- peer ----------
+function makePeer(id) {
+  if (!window.Peer) { fatal('Could not load the calling library. Check your internet connection and reload.'); return null; }
+  const opts = {config: {iceServers: ICE.concat(TURN)}};
+  const p = id ? new Peer(id, opts) : new Peer(opts);
+  p.on('open', () => { setNet(true); if (mode === 'guest') dial(); });
+  p.on('disconnected', () => { setNet(false); setTimeout(() => { if (!p.destroyed && p.disconnected) p.reconnect(); }, 2500); });
+  p.on('error', e => {
+    if (e.type === 'unavailable-id') fatal('Family Line is already open in another window or tab. Close this one and use the other.');
+    else if (e.type === 'peer-unavailable') { if (mode === 'guest') renderHead(); }
+    else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) setNet(false);
+    else console.warn('peer error', e.type, e);
+  });
+  p.on('call', onIncomingCall);
+  return p;
+}
+const isOn = cid => { const c = conns[cid]; return !!(c && c.open && c._ok); };
+
+// ---------- host (you) ----------
+function startHost() {
+  mode = 'host'; me = S.get('host'); contacts = S.get('chats', {});
+  $('#app').classList.remove('guest'); show('app');
+  $('#meName').textContent = me.name;
+  $('#inviteLink').value = inviteLink();
+  active = Object.keys(contacts)[0] || null;
+  render();
+  peer = makePeer(me.id);
+  if (!peer) return;
+  peer.on('connection', c => {
+    c.on('data', d => hostData(c, d));
+    c.on('close', () => dropConn(c));
+    c.on('error', () => dropConn(c));
+    setTimeout(() => { if (!c._ok) try { c.close(); } catch (e) {} }, 12000);
+  });
+}
+function inviteLink() {
+  return location.origin + location.pathname + '#join=' + me.id + '~' + me.key + '~' + encodeURIComponent(me.name);
+}
+function hostData(c, d) {
+  if (!c._ok) {
+    if (d && d.t === 'hello' && d.key === me.key && typeof d.gid === 'string' && d.gid.length < 40) {
+      c._ok = true; c._cid = d.gid;
+      const old = conns[d.gid]; if (old && old !== c) try { old.close(); } catch (e) {}
+      conns[d.gid] = c;
+      const ct = contacts[d.gid] || (contacts[d.gid] = {name: '', msgs: [], unread: 0});
+      ct.name = String(d.name || 'Family').slice(0, 40);
+      save(); c.send({t: 'welcome', name: me.name});
+      flush(d.gid);
+      if (!active) active = d.gid;
+      render();
+    } else {
+      try { c.send({t: 'denied'}); } catch (e) {}
+      setTimeout(() => { try { c.close(); } catch (e) {} }, 400);
+    }
+    return;
+  }
+  onData(c._cid, d);
+}
+function dropConn(c) {
+  if (c._cid && conns[c._cid] === c) {
+    delete conns[c._cid];
+    if (call && call.cid === c._cid && !call.t0) endCall('Call ended');
+  }
+  render();
+}
+
+// ---------- guest (family) ----------
+function startGuest() {
+  mode = 'guest'; me = S.get('guest'); contacts = S.get('chats', {});
+  if (!contacts.host) contacts.host = {name: me.hname || 'Family', msgs: [], unread: 0};
+  active = 'host';
+  $('#app').classList.add('guest'); show('app');
+  render();
+  peer = makePeer();
+}
+function dial() {
+  if (denied || isOn('host') || !peer || peer.disconnected || peer.destroyed) return;
+  clearTimeout(dialT);
+  const c = peer.connect(me.host, {reliable: true});
+  c.on('open', () => c.send({t: 'hello', key: me.key, gid: me.gid, name: me.name}));
+  c.on('data', d => {
+    if (d && d.t === 'welcome') {
+      c._ok = true; conns.host = c;
+      contacts.host.name = String(d.name || 'Family').slice(0, 40);
+      me.hname = contacts.host.name; S.set('guest', me);
+      save(); flush('host'); render();
+    } else if (d && d.t === 'denied') {
+      denied = true; render();
+      toast('This invite link is no longer valid. Ask for a new link.');
+      try { c.close(); } catch (e) {}
+    } else if (c._ok) onData('host', d);
+  });
+  c.on('close', () => { if (conns.host === c) delete conns.host; if (call && !call.t0) endCall('Call ended'); render(); retry(); });
+  c.on('error', () => {});
+  setTimeout(() => { if (!c._ok) { try { c.close(); } catch (e) {} retry(); } }, 9000);
+}
+function retry() { if (denied || mode !== 'guest') return; clearTimeout(dialT); dialT = setTimeout(dial, 5000); }
+
+// ---------- messages ----------
+function trySend(cid, m) {
+  if (!isOn(cid)) return;
+  try { conns[cid].send({t: 'msg', id: m.id, text: m.text}); m.st = 'sent'; } catch (e) {}
+}
+function flush(cid) {
+  const ct = contacts[cid]; if (!ct) return;
+  ct.msgs.filter(m => m.from === 'me' && m.st === 'queued').forEach(m => trySend(cid, m));
+  save(); renderMsgs();
+}
+function onData(cid, d) {
+  const ct = contacts[cid]; if (!ct || !d) return;
+  if (d.t === 'msg' && typeof d.id === 'string') {
+    if (!ct.msgs.some(m => m.id === d.id)) {
+      const text = String(d.text || '').slice(0, 4000);
+      ct.msgs.push({id: d.id, from: 'them', text, ts: Date.now()});
+      if (active !== cid || document.hidden) ct.unread = (ct.unread || 0) + 1;
+      notify(ct.name, text); tone(1046, .18, .08);
+    }
+    try { conns[cid].send({t: 'ack', id: d.id}); } catch (e) {}
+    save(); render();
+  } else if (d.t === 'ack') {
+    const m = ct.msgs.find(x => x.id === d.id); if (m) { m.st = 'delivered'; save(); renderMsgs(); }
+  } else if (d.t === 'hangup' || d.t === 'decline') {
+    if (call && call.cid === cid) endCall(d.t === 'decline' ? 'Call declined' : 'Call ended');
+  }
+}
+$('#comp').addEventListener('submit', e => {
+  e.preventDefault();
+  const t = $('#text').value.trim();
+  if (!t || !active || !contacts[active]) return;
+  const m = {id: rid(10), from: 'me', text: t.slice(0, 4000), ts: Date.now(), st: 'queued'};
+  contacts[active].msgs.push(m); $('#text').value = '';
+  trySend(active, m); save(); renderMsgs();
+});
+
+// ---------- calls ----------
+const getMic = () => navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}, video: false});
+async function startCall() {
+  if (call || !active) return;
+  if (!isOn(active)) { toast((contacts[active].name || 'They') + ' is offline right now.'); return; }
+  try { localStream = await getMic(); } catch (e) { toast('Microphone is blocked. Allow microphone access and try again.'); return; }
+  const meta = mode === 'guest' ? {gid: me.gid, key: me.key} : {};
+  const mc = peer.call(conns[active].peer, localStream, {metadata: meta});
+  call = {mc, cid: active, out: true, t0: 0};
+  wireCall(mc);
+  showCall('Calling…', false); ring('out');
+  call.noAns = setTimeout(() => { if (call && !call.t0) hangup('No answer'); }, 45000);
+}
+function onIncomingCall(mc) {
+  let cid = null;
+  if (mode === 'host') {
+    const g = mc.metadata && mc.metadata.gid;
+    if (g && mc.metadata.key === me.key && conns[g] && conns[g].peer === mc.peer) cid = g;
+  } else if (conns.host && mc.peer === conns.host.peer) cid = 'host';
+  if (!cid || call) {
+    try { mc.close(); } catch (e) {}
+    if (cid) try { conns[cid].send({t: 'decline'}); } catch (e) {}
+    return;
+  }
+  call = {mc, cid, out: false, t0: 0};
+  showCall('is calling you', true); ring('in');
+  notify(contacts[cid].name, 'is calling you');
+}
+async function accept() {
+  if (!call) return;
+  stopRing();
+  try { localStream = await getMic(); } catch (e) { toast('Microphone is blocked. Allow microphone access and try again.'); decline(); return; }
+  call.mc.answer(localStream); wireCall(call.mc);
+  showCall('Connecting…', false);
+}
+function decline() {
+  if (!call) return;
+  try { conns[call.cid] && conns[call.cid].send({t: 'decline'}); } catch (e) {}
+  logCall(call.out ? 'Call not answered' : 'Missed call');
+  cleanupCall();
+}
+function wireCall(mc) {
+  mc.on('stream', s => {
+    const a = $('#remote'); a.srcObject = s; a.play().catch(() => {});
+    if (call && !call.t0) { stopRing(); call.t0 = Date.now(); tick(); }
+  });
+  mc.on('close', () => endCall('Call ended'));
+  mc.on('error', () => endCall('Call failed. The network may be blocking it.'));
+}
+function hangup(msg) {
+  if (!call) return;
+  try { conns[call.cid] && conns[call.cid].send({t: 'hangup'}); } catch (e) {}
+  endCall(msg || 'Call ended');
+}
+function endCall(msg) {
+  if (!call) return;
+  const dur = call.t0 ? Date.now() - call.t0 : 0;
+  logCall(dur ? 'Voice call, ' + fmtDur(dur) : (call.out ? 'Call not answered' : 'Missed call'));
+  cleanupCall(); toast(msg);
+}
+function cleanupCall() {
+  stopRing();
+  const c = call; call = null;
+  if (c) { clearTimeout(c.noAns); try { c.mc.close(); } catch (e) {} }
+  if (localStream) localStream.getTracks().forEach(t => t.stop());
+  localStream = null; $('#remote').srcObject = null;
+  $('#callOv').classList.add('hide'); $('#muteBtn').textContent = 'Mute';
+}
+function logCall(text) {
+  if (!call || !contacts[call.cid]) return;
+  contacts[call.cid].msgs.push({id: rid(10), from: 'sys', text, ts: Date.now()});
+  save(); render();
+}
+const fmtDur = ms => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+function tick() { if (!call || !call.t0) return; $('#callState').textContent = fmtDur(Date.now() - call.t0); setTimeout(tick, 1000); }
+function showCall(state, incoming) {
+  const n = contacts[call.cid].name;
+  $('#callAv').innerHTML = ini(n); $('#callName').textContent = n; $('#callState').textContent = state;
+  $('#inBtns').classList.toggle('hide', !incoming); $('#liveBtns').classList.toggle('hide', incoming);
+  $('#callOv').classList.remove('hide');
+}
+$('#callBtn').addEventListener('click', startCall);
+$('#acceptBtn').addEventListener('click', accept);
+$('#declineBtn').addEventListener('click', decline);
+$('#hangBtn').addEventListener('click', () => hangup());
+$('#muteBtn').addEventListener('click', () => {
+  if (!localStream) return;
+  const tr = localStream.getAudioTracks(); const on = !tr[0] || tr[0].enabled;
+  tr.forEach(t => t.enabled = !on);
+  $('#muteBtn').textContent = on ? 'Unmute' : 'Mute';
+});
+
+// ---------- render ----------
+function render() { renderList(); renderHead(); renderMsgs(); }
+function renderList() {
+  if (mode !== 'host') return;
+  const ids = Object.keys(contacts).sort((a, b) => lastTs(b) - lastTs(a));
+  $('#clist').innerHTML = ids.length ? ids.map(id => {
+    const c = contacts[id], last = c.msgs[c.msgs.length - 1];
+    return `<li><button type="button" data-id="${esc(id)}" class="${id === active ? 'act' : ''}">
+      <span class="av">${ini(c.name)}<span class="dot ${isOn(id) ? 'on' : ''}"></span></span>
+      <span class="cn"><b>${esc(c.name)}</b><small>${last ? esc(last.text) : (isOn(id) ? 'Online' : 'Offline')}</small></span>
+      ${c.unread ? `<span class="badge">${c.unread}</span>` : ''}</button></li>`;
+  }).join('') : '<li class="empty-c">No one has joined yet. Copy the invite link and send it to your family.</li>';
+}
+const lastTs = id => { const m = contacts[id].msgs; return m.length ? m[m.length - 1].ts : 0; };
+function renderHead() {
+  const c = active && contacts[active];
+  $('#chatName').textContent = c ? c.name : 'No chat open';
+  $('#chatAv').innerHTML = c ? ini(c.name) + `<span class="dot ${isOn(active) ? 'on' : ''}"></span>` : '';
+  let st = '';
+  if (c) {
+    if (isOn(active)) st = 'Online';
+    else if (mode === 'guest') st = denied ? 'Link expired. Ask for a new link.' : (online ? 'Offline. Messages will send when ' + c.name + ' is back.' : 'Connecting…');
+    else st = 'Offline. Messages will send when they open the app.';
+  }
+  $('#chatStatus').textContent = st;
+  $('#callBtn').disabled = !c || !isOn(active);
+  $('#comp').classList.toggle('hide', !c);
+}
+function renderMsgs() {
+  const box = $('#msgs'), c = active && contacts[active];
+  if (!c) {
+    box.innerHTML = '<div class="hint"><b>Your family line is ready</b>Copy the invite link and send it to your son or wife. When they open it, they appear in the list and you can text or call them.</div>';
+    return;
+  }
+  if (c.unread && !document.hidden) { c.unread = 0; save(); renderList(); }
+  if (!c.msgs.length) { box.innerHTML = `<div class="hint"><b>Say hello</b>Messages and calls with ${esc(c.name)} appear here.</div>`; return; }
+  let html = '', lastDay = '';
+  for (const m of c.msgs) {
+    const d = dayOf(m.ts);
+    if (d !== lastDay) { html += `<div class="day">${esc(d === dayOf(Date.now()) ? 'Today' : new Date(m.ts).toLocaleDateString([], {weekday: 'short', day: 'numeric', month: 'short'}))}</div>`; lastDay = d; }
+    if (m.from === 'sys') { html += `<div class="m sys">${esc(m.text)} · ${tm(m.ts)}</div>`; continue; }
+    const tick = m.from === 'me' ? (m.st === 'delivered' ? ' ✓✓' : m.st === 'sent' ? ' ✓' : ' · waiting') : '';
+    html += `<div class="m ${m.from === 'me' ? 'me' : 'them'}">${esc(m.text)}<small>${tm(m.ts)}${tick}</small></div>`;
+  }
+  box.innerHTML = html; box.scrollTop = box.scrollHeight;
+}
+$('#clist').addEventListener('click', e => {
+  const b = e.target.closest('button[data-id]'); if (!b) return;
+  active = b.dataset.id; $('#app').classList.add('inchat'); render(); $('#text').focus();
+});
+$('#backBtn').addEventListener('click', () => { $('#app').classList.remove('inchat'); render(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) renderMsgs(); });
+
+// ---------- host controls ----------
+$('#copyBtn').addEventListener('click', async () => {
+  const v = $('#inviteLink').value;
+  try { await navigator.clipboard.writeText(v); toast('Link copied. Paste it into WhatsApp or SMS.'); }
+  catch (e) { $('#inviteLink').select(); toast('Press Ctrl+C to copy the link.'); }
+});
+$('#newLinkBtn').addEventListener('click', () => {
+  if (!confirm('Make a new link? The old link stops working, and anyone using it must get the new one.')) return;
+  me.key = rid(16); S.set('host', me);
+  for (const id of Object.keys(conns)) { try { conns[id].close(); } catch (e) {} delete conns[id]; }
+  $('#inviteLink').value = inviteLink(); render(); toast('New link ready. Send it to your family.');
+});
+$('#renameBtn').addEventListener('click', () => {
+  const n = (prompt('Your name as your family sees it:', me.name) || '').trim().slice(0, 40);
+  if (!n) return; me.name = n; S.set('host', me); $('#meName').textContent = n; $('#inviteLink').value = inviteLink();
+});
+$('#notifBtn').addEventListener('click', async () => {
+  try { const r = await Notification.requestPermission(); toast(r === 'granted' ? 'Notifications are on.' : 'Notifications are blocked in this browser.'); } catch (e) { toast('Notifications are not supported here.'); }
+});
+
+// ---------- start ----------
+$('#setupForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('#setupName').value.trim().slice(0, 40); if (!name) return;
+  S.set('host', {id: 'familyline-' + rid(14), key: rid(16), name});
+  startHost();
+});
+$('#joinForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('#joinName').value.trim().slice(0, 40); if (!name) return;
+  const g = S.get('guest'); g.name = name; S.set('guest', g); startGuest();
+});
+
+const jm = location.hash.match(/^#join=([a-z0-9-]+)~([a-z0-9]+)(?:~(.*))?$/);
+const host = S.get('host', null), guest = S.get('guest', null);
+if (jm) {
+  history.replaceState(null, '', location.pathname);
+  let hname = ''; try { hname = decodeURIComponent(jm[3] || ''); } catch (e) {}
+  if (host && host.id === jm[1]) { toast('This is your own invite link. Open it on your family member\'s phone instead.'); startHost(); }
+  else {
+    const g = guest && guest.host === jm[1] ? guest : {gid: rid(12)};
+    g.host = jm[1]; g.key = jm[2]; g.hname = hname || g.hname || 'Family';
+    S.set('guest', g);
+    if (g.name) startGuest();
+    else { $('#joinTitle').textContent = g.hname + ' invited you'; show('join'); }
+  }
+} else if (host) startHost();
+else if (guest && guest.name) startGuest();
+else show('setup');
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>

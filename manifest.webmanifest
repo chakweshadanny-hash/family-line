@@ -1,0 +1,14 @@
+{
+  "name": "Family Line",
+  "short_name": "Family Line",
+  "description": "Private text and voice calls with family.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#23305e",
+  "theme_color": "#23305e",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
