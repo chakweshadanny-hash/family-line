@@ -1,6 +1,6 @@
 // Minimal service worker: lets the app install as a desktop/phone app.
 // Network first, falls back to the cached shell when offline.
-const C = 'familyline-v2';
+const C = 'familyline-v3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(C).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

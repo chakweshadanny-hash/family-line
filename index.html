@@ -148,6 +148,8 @@ form.comp button{border-radius:24px}
     <div class="big" id="callAv"></div>
     <h2 id="callName"></h2>
     <p id="callState"></p>
+    <p id="callInfo" style="font-size:14px;min-height:20px"></p>
+    <button class="sec hide" id="soundBtn" type="button">No sound? Tap here</button>
     <div class="row" id="inBtns"><button class="red" id="declineBtn" type="button">Decline</button><button class="green" id="acceptBtn" type="button">Answer</button></div>
     <div class="row hide" id="liveBtns"><button class="sec" id="muteBtn" type="button">Mute</button><button class="red" id="hangBtn" type="button">Hang up</button></div>
   </div>
@@ -405,8 +407,9 @@ function decline() {
 }
 function wireCall(mc) {
   mc.on('stream', s => {
-    const a = $('#remote'); a.srcObject = s; a.play().catch(() => {});
-    if (call && !call.t0) { stopRing(); call.t0 = Date.now(); tick(); }
+    const a = $('#remote'); a.srcObject = s; a.muted = false; a.volume = 1;
+    a.play().catch(() => $('#soundBtn').classList.remove('hide'));
+    if (call && !call.t0) { stopRing(); call.t0 = Date.now(); tick(); stats(); }
   });
   mc.on('close', () => endCall('Call ended'));
   mc.on('error', () => endCall('Call failed. The network may be blocking it.'));
@@ -429,6 +432,7 @@ function cleanupCall() {
   if (localStream) localStream.getTracks().forEach(t => t.stop());
   localStream = null; $('#remote').srcObject = null;
   $('#callOv').classList.add('hide'); $('#muteBtn').textContent = 'Mute';
+  $('#callInfo').textContent = ''; $('#soundBtn').classList.add('hide');
 }
 function logCall(text) {
   if (!call || !contacts[call.cid]) return;
@@ -436,6 +440,29 @@ function logCall(text) {
   save(); render();
 }
 const fmtDur = ms => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+async function stats() {
+  if (!call || !call.mc.peerConnection) return;
+  let rx = 0, tx = 0, relay = false, lvl = 0;
+  try {
+    const st = await call.mc.peerConnection.getStats();
+    st.forEach(x => {
+      if (x.type === 'inbound-rtp' && x.kind === 'audio') rx += x.bytesReceived || 0;
+      if (x.type === 'outbound-rtp' && x.kind === 'audio') tx += x.bytesSent || 0;
+      if (x.type === 'media-source' && x.kind === 'audio' && x.audioLevel != null) lvl = x.audioLevel;
+      if (x.type === 'local-candidate' && x.candidateType === 'relay') relay = true;
+    });
+  } catch (e) {}
+  const mic = localStream && localStream.getAudioTracks()[0];
+  const micTxt = !mic ? 'no mic' : mic.muted ? 'mic silent (device)' : !mic.enabled ? 'muted' : (lvl > 0.01 ? 'mic hears you' : 'mic quiet');
+  $('#callInfo').textContent = 'Receiving ' + Math.round(rx / 1024) + ' kB · Sending ' + Math.round(tx / 1024) + ' kB · ' + micTxt;
+  if (call) setTimeout(stats, 1000);
+}
+$('#soundBtn').addEventListener('click', () => {
+  const a = $('#remote'); a.muted = false; a.volume = 1;
+  a.play().then(() => $('#soundBtn').classList.add('hide')).catch(() => toast('Could not start sound. Check the volume.'));
+  try { actx && actx.resume(); } catch (e) {}
+});
+window.FL = {get call() { return call; }, get stream() { return localStream; }};
 function tick() { if (!call || !call.t0) return; $('#callState').textContent = fmtDur(Date.now() - call.t0); setTimeout(tick, 1000); }
 function showCall(state, incoming) {
   const n = contacts[call.cid].name;
