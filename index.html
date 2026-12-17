@@ -83,6 +83,11 @@ header.chat .av .dot{border-color:var(--panel)}
 .who{flex:1}.who b{display:block;font-size:19px}.who small{color:var(--mute)}
 #callBtn{background:var(--ok);color:#fff;display:flex;align-items:center;gap:8px}
 #callBtn:disabled{opacity:.45;cursor:not-allowed}
+#gtabs{display:flex;gap:8px;padding:10px 14px 0;background:var(--panel)}
+#gtabs button{flex:1;background:var(--line);color:var(--ink);border-radius:12px 12px 0 0;display:flex;gap:8px;align-items:center;justify-content:center}
+#gtabs button.act{background:var(--brand);color:#fff6ef}
+.m .who{display:block;font-size:13px;font-weight:800;color:var(--acc)}
+.av.fam{background:#3fa7a0}
 #backBtn{display:none;background:transparent;color:var(--ink);padding:0 8px}
 #msgs{flex:1;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:6px}
 .m{max-width:min(78%,560px);padding:9px 14px;border-radius:18px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -116,11 +121,12 @@ form.comp button{border-radius:24px}
     <div class="foot"><button id="notifBtn" type="button">Turn on notifications</button><button id="renameBtn" type="button">Change my name</button></div>
   </aside>
   <main>
+    <nav id="gtabs" class="hide"></nav>
     <header class="chat">
       <button id="backBtn" type="button" aria-label="Back">&#8592;</button>
       <div class="av" id="chatAv"></div>
       <div class="who"><b id="chatName"></b><small id="chatStatus"></small></div>
-      <button id="callBtn" type="button" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>Call</button>
+      <button id="callBtn" type="button" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg><span id="callLbl">Call</span></button>
     </header>
     <div id="msgs" aria-live="polite"></div>
     <form class="comp" id="comp">
@@ -196,6 +202,9 @@ const tm = t => new Date(t).toLocaleTimeString([], {hour: '2-digit', minute: '2-
 const dayOf = t => new Date(t).toDateString();
 
 let hostClosed = false, blocked = false;
+const FAM = 'family';
+let gc = null, gin = null, gActive = false, ovMode = 'one', gctx = null;
+const ensureFam = () => { if (!contacts[FAM]) contacts[FAM] = {name: 'Family group', msgs: [], unread: 0}; contacts[FAM].group = true; };
 let mode = null, peer = null, me = {}, contacts = {}, active = null, call = null, localStream = null, denied = false, dialT = null, online = false;
 const conns = {};
 
@@ -245,7 +254,10 @@ async function makePeer(id) {
   p.on('call', onIncomingCall);
   return p;
 }
-const isOn = cid => { const c = conns[cid]; return !!(c && c.open && c._ok); };
+const isOn = cid => {
+  if (cid === FAM) return mode === 'host' ? Object.keys(conns).some(k => isOn(k)) : isOn('host');
+  const c = conns[cid]; return !!(c && c.open && c._ok);
+};
 
 // ---------- host (you) ----------
 async function startHost() {
@@ -253,11 +265,15 @@ async function startHost() {
   $('#app').classList.remove('guest'); show('app');
   $('#meName').textContent = me.name;
   $('#inviteLink').value = inviteLink();
-  active = Object.keys(contacts)[0] || null;
+  ensureFam();
+  active = FAM;
   render();
   peer = await makePeer(me.id);
-  if (!peer) return;
-  peer.on('connection', c => {
+  wireHostPeer(peer);
+}
+function wireHostPeer(p) {
+  if (!p) return;
+  p.on('connection', c => {
     c.on('data', d => hostData(c, d));
     c.on('close', () => dropConn(c));
     c.on('error', () => dropConn(c));
@@ -276,6 +292,8 @@ function hostData(c, d) {
       const ct = contacts[d.gid] || (contacts[d.gid] = {name: '', msgs: [], unread: 0});
       ct.name = String(d.name || 'Family').slice(0, 40);
       save(); c.send({t: 'welcome', name: me.name});
+      c.send({t: 'gsync', msgs: famSync()});
+      if (gc) c.send({t: 'gcall', on: true, quiet: true});
       flush(d.gid);
       if (!active) active = d.gid;
       render();
@@ -291,6 +309,7 @@ function dropConn(c) {
   if (c._cid && conns[c._cid] === c) {
     delete conns[c._cid];
     if (call && call.cid === c._cid && !call.t0) endCall('Call ended');
+    if (gc && gc.members[c._cid]) gcRemove(c._cid);
   }
   render();
 }
@@ -299,6 +318,7 @@ function dropConn(c) {
 async function startGuest() {
   mode = 'guest'; me = S.get('guest'); contacts = S.get('chats', {});
   if (!contacts.host) contacts.host = {name: me.hname || 'Family', msgs: [], unread: 0};
+  ensureFam();
   active = 'host';
   $('#app').classList.add('guest'); show('app');
   render();
@@ -324,7 +344,7 @@ function dial() {
       try { c.close(); } catch (e) {}
     } else if (c._ok) onData('host', d);
   });
-  c.on('close', () => { if (conns.host === c) delete conns.host; if (call && !call.t0) endCall('Call ended'); render(); retry(); });
+  c.on('close', () => { if (conns.host === c) delete conns.host; if (call && !call.t0) endCall('Call ended'); if (gin) gEndGuest('Family call ended'); gActive = false; render(); retry(); });
   c.on('error', () => {});
   setTimeout(() => { if (!c._ok) { if (!hostClosed) blocked = true; renderHead(); try { c.close(); } catch (e) {} retry(); } }, 12000);
 }
@@ -338,10 +358,60 @@ function trySend(cid, m) {
 function flush(cid) {
   const ct = contacts[cid]; if (!ct) return;
   ct.msgs.filter(m => m.from === 'me' && m.st === 'queued').forEach(m => trySend(cid, m));
+  if (mode === 'guest' && cid === 'host') contacts[FAM].msgs.filter(m => m.from === 'me' && m.st === 'queued').forEach(gSendUp);
   save(); renderMsgs();
+}
+// ---------- family group chat ----------
+function broadcast(d, except) {
+  for (const [id, c] of Object.entries(conns)) if (id !== except && c.open && c._ok) try { c.send(d); } catch (e) {}
+}
+function famSync() {
+  return contacts[FAM].msgs.filter(m => m.from !== 'sys').slice(-150).map(m => ({id: m.id, text: m.text, ts: m.ts, by: m.from === 'me' ? 'host' : m.who, name: m.from === 'me' ? me.name : m.name}));
+}
+function gSendUp(m) {
+  if (!isOn('host')) return;
+  try { conns.host.send({t: 'gmsg', id: m.id, text: m.text}); m.st = 'sent'; } catch (e) {}
+}
+function sendGroup(text) {
+  const m = {id: rid(10), from: 'me', text, ts: Date.now(), st: 'queued'};
+  contacts[FAM].msgs.push(m);
+  if (mode === 'host') { broadcast({t: 'gmsg', id: m.id, text, by: 'host', name: me.name}); m.st = 'sent'; }
+  else gSendUp(m);
+  save(); renderMsgs(); renderList();
+}
+function gReceive(id, text, name, who) {
+  const f = contacts[FAM];
+  if (f.msgs.some(m => m.id === id)) return false;
+  f.msgs.push({id, from: 'them', who, name: String(name || '').slice(0, 40), text: String(text || '').slice(0, 4000), ts: Date.now()});
+  if (active !== FAM || document.hidden) f.unread = (f.unread || 0) + 1;
+  notify('Family: ' + name, text); tone(1046, .18, .08);
+  return true;
 }
 function onData(cid, d) {
   const ct = contacts[cid]; if (!ct || !d) return;
+  if (d.t === 'gmsg' && typeof d.id === 'string') {
+    if (mode === 'host') {
+      if (gReceive(d.id, d.text, ct.name, cid)) broadcast({t: 'gmsg', id: d.id, text: String(d.text || '').slice(0, 4000), by: cid, name: ct.name}, cid);
+      try { conns[cid].send({t: 'gack', id: d.id}); } catch (e) {}
+    } else gReceive(d.id, d.text, d.name, d.by);
+    save(); render(); return;
+  }
+  if (d.t === 'gack') { const m = contacts[FAM].msgs.find(x => x.id === d.id); if (m) { m.st = 'delivered'; save(); renderMsgs(); } return; }
+  if (d.t === 'gsync' && Array.isArray(d.msgs) && mode === 'guest') {
+    const f = contacts[FAM]; let added = false;
+    for (const x of d.msgs) {
+      if (!x || typeof x.id !== 'string') continue;
+      const mine = f.msgs.find(m => m.id === x.id);
+      if (mine) { if (mine.from === 'me') mine.st = 'delivered'; continue; }
+      if (x.by === me.gid) f.msgs.push({id: x.id, from: 'me', text: String(x.text || ''), ts: x.ts || Date.now(), st: 'delivered'});
+      else { f.msgs.push({id: x.id, from: 'them', who: x.by, name: String(x.name || ''), text: String(x.text || '').slice(0, 4000), ts: x.ts || Date.now()}); added = true; }
+    }
+    f.msgs.sort((a, b) => a.ts - b.ts);
+    if (added && active !== FAM) f.unread = (f.unread || 0) + 1;
+    save(); render(); return;
+  }
+  if (d.t === 'gcall' && mode === 'guest') { gCallNotice(d); return; }
+  if (d.t === 'gstate' && mode === 'guest') { gNames = Array.isArray(d.names) ? d.names.map(String) : []; if (gin) gInfo(); renderHead(); return; }
   if (d.t === 'msg' && typeof d.id === 'string') {
     if (!ct.msgs.some(m => m.id === d.id)) {
       const text = String(d.text || '').slice(0, 4000);
@@ -361,6 +431,7 @@ $('#comp').addEventListener('submit', e => {
   e.preventDefault();
   const t = $('#text').value.trim();
   if (!t || !active || !contacts[active]) return;
+  if (active === FAM) { $('#text').value = ''; sendGroup(t.slice(0, 4000)); return; }
   const m = {id: rid(10), from: 'me', text: t.slice(0, 4000), ts: Date.now(), st: 'queued'};
   contacts[active].msgs.push(m); $('#text').value = '';
   trySend(active, m); save(); renderMsgs();
@@ -369,6 +440,12 @@ $('#comp').addEventListener('submit', e => {
 // ---------- calls ----------
 const getMic = () => navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}, video: false});
 async function startCall() {
+  if (active === FAM) {
+    if (mode === 'host') { if (gc && !gc.joined) hostJoinGroup(); else if (!gc) hostStartGroup(); }
+    else gJoinGuest();
+    return;
+  }
+  if (gc || gin) { toast('Leave the family call first.'); return; }
   if (call || !active) return;
   if (!isOn(active)) { toast((contacts[active].name || 'They') + ' is offline right now.'); return; }
   try { localStream = await getMic(); } catch (e) { toast('Microphone is blocked. Allow microphone access and try again.'); return; }
@@ -384,8 +461,9 @@ function onIncomingCall(mc) {
   if (mode === 'host') {
     const g = mc.metadata && mc.metadata.gid;
     if (g && mc.metadata.key === me.key && conns[g] && conns[g].peer === mc.peer) cid = g;
+    if (cid && mc.metadata.group) { hostGroupIncoming(mc, cid); return; }
   } else if (conns.host && mc.peer === conns.host.peer) cid = 'host';
-  if (!cid || call) {
+  if (!cid || call || gc || gin) {
     try { mc.close(); } catch (e) {}
     if (cid) try { conns[cid].send({t: 'decline'}); } catch (e) {}
     return;
@@ -464,7 +542,7 @@ $('#soundBtn').addEventListener('click', () => {
   a.play().then(() => $('#soundBtn').classList.add('hide')).catch(() => toast('Could not start sound. Check the volume.'));
   try { actx && actx.resume(); } catch (e) {}
 });
-window.FL = {get call() { return call; }, get stream() { return localStream; }, get peer() { return peer; }};
+window.FL = {get gc() { return gc; }, get gin() { return gin; }, get call() { return call; }, get stream() { return localStream; }, get peer() { return peer; }};
 function tick() { if (!call || !call.t0) return; $('#callState').textContent = fmtDur(Date.now() - call.t0); setTimeout(tick, 1000); }
 function showCall(state, incoming) {
   const n = contacts[call.cid].name;
@@ -473,36 +551,190 @@ function showCall(state, incoming) {
   $('#callOv').classList.remove('hide');
 }
 $('#callBtn').addEventListener('click', startCall);
-$('#acceptBtn').addEventListener('click', accept);
-$('#declineBtn').addEventListener('click', decline);
-$('#hangBtn').addEventListener('click', () => hangup());
+$('#acceptBtn').addEventListener('click', () => { if (ovMode === 'group') { ctx(); mode === 'host' ? hostJoinGroup() : gJoinGuest(); } else accept(); });
+$('#declineBtn').addEventListener('click', () => { if (ovMode === 'group') { stopRing(); hideOv(); renderHead(); } else decline(); });
+$('#hangBtn').addEventListener('click', () => { if (ovMode === 'group') { mode === 'host' ? hostEndGroup() : gEndGuest('You left the family call'); } else hangup(); });
 $('#muteBtn').addEventListener('click', () => {
-  if (!localStream) return;
-  const tr = localStream.getAudioTracks(); const on = !tr[0] || tr[0].enabled;
+  const ms = ovMode === 'group' && mode === 'host' ? gc && gc.mic : localStream;
+  if (!ms) return;
+  const tr = ms.getAudioTracks(); const on = !tr[0] || tr[0].enabled;
   tr.forEach(t => t.enabled = !on);
   $('#muteBtn').textContent = on ? 'Unmute' : 'Mute';
 });
+
+// ---------- family group call ----------
+// Your app is the hub: every member calls in, and it sends each one a mix of everybody else.
+let gNames = [];
+const famNames = () => (gc && gc.joined ? [me.name] : []).concat(Object.keys(gc ? gc.members : {}).map(k => contacts[k] ? contacts[k].name : 'Family'));
+function ctx() { gctx = gctx || new (window.AudioContext || window.webkitAudioContext)(); if (gctx.state === 'suspended') gctx.resume(); return gctx; }
+function showOv(title, state, incoming) {
+  ovMode = 'group';
+  $('#callAv').textContent = 'F'; $('#callName').textContent = title; $('#callState').textContent = state;
+  $('#inBtns').classList.toggle('hide', !incoming); $('#liveBtns').classList.toggle('hide', incoming);
+  $('#acceptBtn').textContent = incoming ? 'Join' : 'Answer'; $('#declineBtn').textContent = incoming ? 'Not now' : 'Decline';
+  $('#hangBtn').textContent = mode === 'host' ? 'End for all' : 'Leave';
+  $('#callOv').classList.remove('hide');
+}
+function hideOv() {
+  $('#callOv').classList.add('hide'); $('#muteBtn').textContent = 'Mute'; $('#callInfo').textContent = '';
+  $('#acceptBtn').textContent = 'Answer'; $('#declineBtn').textContent = 'Decline'; $('#hangBtn').textContent = 'Hang up';
+  ovMode = 'one';
+}
+function famLog(text) { contacts[FAM].msgs.push({id: rid(10), from: 'sys', text, ts: Date.now()}); save(); render(); }
+function gcOpen(byCid) {
+  if (gc) return true;
+  if (call) return false;
+  gc = {members: {}, joined: false, mic: null, micSrc: null, t0: Date.now()};
+  broadcast({t: 'gcall', on: true, by: byCid ? contacts[byCid].name : me.name}, byCid);
+  famLog((byCid ? contacts[byCid].name : me.name) + ' started a family call');
+  return true;
+}
+async function hostStartGroup() {
+  if (call) { toast('Finish your current call first.'); return; }
+  if (!gcOpen(null)) return;
+  await hostJoinGroup();
+}
+async function hostJoinGroup() {
+  if (!gc || gc.joined) return;
+  stopRing();
+  const c = ctx();
+  try { gc.mic = await getMic(); } catch (e) { toast('Microphone is blocked. Others can still hear each other.'); }
+  if (gc.mic) { gc.micSrc = c.createMediaStreamSource(gc.mic); for (const m of Object.values(gc.members)) gc.micSrc.connect(m.dest); }
+  for (const m of Object.values(gc.members)) if (m.src) m.src.connect(c.destination);
+  gc.joined = true;
+  showOv('Family call', 'Connected', false); gcState(); gTick();
+}
+function hostGroupIncoming(mc, cid) {
+  if (!gcOpen(cid)) { try { mc.close(); } catch (e) {} try { conns[cid].send({t: 'gcall', on: false, msg: 'Dad is on another call'}); } catch (e) {} return; }
+  if (gc.members[cid]) gcRemove(cid, true);
+  const c = ctx(), dest = c.createMediaStreamDestination();
+  if (gc.micSrc) gc.micSrc.connect(dest);
+  for (const m of Object.values(gc.members)) if (m.src) m.src.connect(dest);
+  const mem = {mc, dest, src: null, el: null};
+  gc.members[cid] = mem;
+  mc.answer(dest.stream);
+  mc.on('stream', s => {
+    if (mem.src || !gc || gc.members[cid] !== mem) return;
+    const el = new Audio(); el.muted = true; el.srcObject = s; el.play().catch(() => {}); mem.el = el; // Chrome needs this for remote audio in Web Audio
+    mem.src = c.createMediaStreamSource(s);
+    for (const [id, o] of Object.entries(gc.members)) if (id !== cid) mem.src.connect(o.dest);
+    if (gc.joined) mem.src.connect(c.destination);
+    gcState();
+  });
+  mc.on('close', () => gcRemove(cid));
+  mc.on('error', () => gcRemove(cid));
+  if (!gc.joined && !gc.rung && ovMode !== 'group') { gc.rung = true; showOv('Family call', contacts[cid].name + ' started a family call', true); ring('in'); notify('Family call', contacts[cid].name + ' started a family call'); }
+  gcState();
+}
+function gcRemove(cid, quiet) {
+  if (!gc) return;
+  const m = gc.members[cid]; if (!m) return;
+  delete gc.members[cid];
+  for (const o of Object.values(gc.members)) { try { o.src && o.src.disconnect(m.dest); } catch (e) {} }
+  try { gc.micSrc && gc.micSrc.disconnect(m.dest); } catch (e) {}
+  try { m.src && m.src.disconnect(); } catch (e) {}
+  if (m.el) m.el.srcObject = null;
+  try { m.mc.close(); } catch (e) {}
+  if (quiet) return;
+  if (!Object.keys(gc.members).length && !gc.joined) hostEndGroup(); else gcState();
+}
+function hostEndGroup() {
+  if (!gc) return;
+  const g = gc; gc = null;
+  for (const id of Object.keys(g.members)) { const m = g.members[id]; try { m.src && m.src.disconnect(); } catch (e) {} if (m.el) m.el.srcObject = null; try { m.mc.close(); } catch (e) {} }
+  try { g.micSrc && g.micSrc.disconnect(); } catch (e) {}
+  if (g.mic) g.mic.getTracks().forEach(t => t.stop());
+  broadcast({t: 'gcall', on: false});
+  stopRing(); if (ovMode === 'group') hideOv();
+  famLog('Family call ended, ' + fmtDur(Date.now() - g.t0));
+}
+function gcState() {
+  if (!gc) return;
+  const names = famNames();
+  for (const id of Object.keys(gc.members)) try { conns[id] && conns[id].send({t: 'gstate', names}); } catch (e) {}
+  if (gc.joined) $('#callInfo').textContent = 'In the call: ' + names.join(', ');
+  renderHead();
+}
+function gTick() {
+  const t0 = mode === 'host' ? (gc && gc.joined && gc.t0) : (gin && gin.t0);
+  if (!t0 || ovMode !== 'group') return;
+  $('#callState').textContent = fmtDur(Date.now() - t0);
+  setTimeout(gTick, 1000);
+}
+// guest side
+function gCallNotice(d) {
+  if (d.on) {
+    gActive = true; renderHead();
+    if (d.quiet || gin || call) return;
+    showOv('Family call', (d.by || 'Someone') + ' started a family call', true); ring('in');
+    notify('Family call', (d.by || 'Someone') + ' started a family call');
+  } else {
+    gActive = false; gNames = [];
+    if (gin) gEndGuest(d.msg || 'Family call ended');
+    else if (ovMode === 'group') { stopRing(); hideOv(); if (d.msg) toast(d.msg); }
+    renderHead();
+  }
+}
+async function gJoinGuest() {
+  if (gin || call) return;
+  stopRing();
+  if (!isOn('host')) { hideOv(); toast(contacts.host.name + ' is offline right now.'); return; }
+  try { localStream = await getMic(); } catch (e) { hideOv(); toast('Microphone is blocked. Allow microphone access and try again.'); return; }
+  const mc = peer.call(conns.host.peer, localStream, {metadata: {gid: me.gid, key: me.key, group: true}});
+  gin = {mc, t0: 0};
+  showOv('Family call', 'Joining…', false);
+  mc.on('stream', s => {
+    const a = $('#remote'); a.srcObject = s; a.muted = false; a.volume = 1;
+    a.play().catch(() => $('#soundBtn').classList.remove('hide'));
+    if (gin && !gin.t0) { gin.t0 = Date.now(); gTick(); gInfo(); }
+  });
+  mc.on('close', () => gEndGuest('You left the family call'));
+  mc.on('error', () => gEndGuest('Family call failed. The network may be blocking it.'));
+}
+function gInfo() { if (gin) $('#callInfo').textContent = gNames.length ? 'In the call: ' + gNames.join(', ') : ''; }
+function gEndGuest(msg) {
+  if (!gin) return;
+  const g = gin; gin = null;
+  try { g.mc.close(); } catch (e) {}
+  if (localStream) localStream.getTracks().forEach(t => t.stop());
+  localStream = null; $('#remote').srcObject = null; $('#soundBtn').classList.add('hide');
+  stopRing(); hideOv(); if (msg) toast(msg);
+  renderHead();
+}
 
 // ---------- render ----------
 function render() { renderList(); renderHead(); renderMsgs(); }
 function renderList() {
   if (mode !== 'host') return;
-  const ids = Object.keys(contacts).sort((a, b) => lastTs(b) - lastTs(a));
+  const ids = Object.keys(contacts).filter(k => k !== FAM).sort((a, b) => lastTs(b) - lastTs(a));
+  if (ids.length) ids.unshift(FAM);
   $('#clist').innerHTML = ids.length ? ids.map(id => {
     const c = contacts[id], last = c.msgs[c.msgs.length - 1];
     return `<li><button type="button" data-id="${esc(id)}" class="${id === active ? 'act' : ''}">
-      <span class="av">${ini(c.name)}<span class="dot ${isOn(id) ? 'on' : ''}"></span></span>
-      <span class="cn"><b>${esc(c.name)}</b><small>${last ? esc(last.text) : (isOn(id) ? 'Online' : 'Offline')}</small></span>
+      <span class="av ${id === FAM ? 'fam' : ''}">${ini(c.name)}<span class="dot ${isOn(id) ? 'on' : ''}"></span></span>
+      <span class="cn"><b>${esc(c.name)}</b><small>${id === FAM && gc ? 'Family call in progress' : last ? esc((last.name && last.from === 'them' ? last.name + ': ' : '') + last.text) : (isOn(id) ? 'Online' : 'Offline')}</small></span>
       ${c.unread ? `<span class="badge">${c.unread}</span>` : ''}</button></li>`;
   }).join('') : '<li class="empty-c">No one has joined yet. Copy the invite link and send it to your family.</li>';
 }
+function renderTabs() {
+  const nav = $('#gtabs');
+  if (mode !== 'guest') { nav.classList.add('hide'); return; }
+  nav.classList.remove('hide');
+  nav.innerHTML = ['host', FAM].map(id => { const c = contacts[id]; return `<button type="button" data-tab="${id}" class="${id === active ? 'act' : ''}">${esc(c.name)}${c.unread ? ` <span class="badge">${c.unread}</span>` : ''}</button>`; }).join('');
+}
+$('#gtabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (!b) return; active = b.dataset.tab; render(); });
 const lastTs = id => { const m = contacts[id].msgs; return m.length ? m[m.length - 1].ts : 0; };
 function renderHead() {
   const c = active && contacts[active];
   $('#chatName').textContent = c ? c.name : 'No chat open';
   $('#chatAv').innerHTML = c ? ini(c.name) + `<span class="dot ${isOn(active) ? 'on' : ''}"></span>` : '';
   let st = '';
-  if (c) {
+  if (c && active === FAM) {
+    if (mode === 'host') {
+      const on = Object.keys(conns).filter(k => isOn(k)).map(k => contacts[k].name);
+      st = gc ? 'Family call: ' + (famNames().join(', ') || 'waiting') : on.length ? 'Online: ' + on.join(', ') : 'Everyone else is offline';
+    } else st = !isOn('host') ? 'Waiting for ' + contacts.host.name + "'s app" : gActive ? 'Family call in progress' + (gNames.length ? ': ' + gNames.join(', ') : '') : 'Everyone in the family';
+  } else if (c) {
     if (isOn(active)) st = 'Online';
     else if (mode === 'guest') st = denied ? 'Link expired. Ask for a new link.'
       : !online ? 'Connecting…'
@@ -512,7 +744,10 @@ function renderHead() {
     else st = 'Offline. Messages will send when they open the app.';
   }
   $('#chatStatus').textContent = st;
-  $('#callBtn').disabled = !c || !isOn(active);
+  $('#callBtn').disabled = !c || (!isOn(active) && !(active === FAM && gc));
+  $('#callLbl').textContent = active !== FAM ? 'Call' : (mode === 'host' ? (gc ? (gc.joined ? 'In call' : 'Join call') : 'Group call') : (gin ? 'In call' : gActive ? 'Join call' : 'Group call'));
+  $('#chatAv').classList.toggle('fam', active === FAM);
+  renderTabs();
   $('#comp').classList.toggle('hide', !c);
 }
 function renderMsgs() {
@@ -522,14 +757,15 @@ function renderMsgs() {
     return;
   }
   if (c.unread && !document.hidden) { c.unread = 0; save(); renderList(); }
-  if (!c.msgs.length) { box.innerHTML = `<div class="hint"><b>Say hello</b>Messages and calls with ${esc(c.name)} appear here.</div>`; return; }
+  if (!c.msgs.length) { box.innerHTML = c.group ? '<div class="hint"><b>Family group</b>Everyone who joined with your link sees messages here. Tap Group call to talk all together.</div>' : `<div class="hint"><b>Say hello</b>Messages and calls with ${esc(c.name)} appear here.</div>`; return; }
   let html = '', lastDay = '';
   for (const m of c.msgs) {
     const d = dayOf(m.ts);
     if (d !== lastDay) { html += `<div class="day">${esc(d === dayOf(Date.now()) ? 'Today' : new Date(m.ts).toLocaleDateString([], {weekday: 'short', day: 'numeric', month: 'short'}))}</div>`; lastDay = d; }
     if (m.from === 'sys') { html += `<div class="m sys">${esc(m.text)} · ${tm(m.ts)}</div>`; continue; }
     const tick = m.from === 'me' ? (m.st === 'delivered' ? ' ✓✓' : m.st === 'sent' ? ' ✓' : ' · waiting') : '';
-    html += `<div class="m ${m.from === 'me' ? 'me' : 'them'}">${esc(m.text)}<small>${tm(m.ts)}${tick}</small></div>`;
+    const who = c.group && m.from === 'them' ? `<b class="who">${esc(m.name || 'Family')}</b>` : '';
+    html += `<div class="m ${m.from === 'me' ? 'me' : 'them'}">${who}${esc(m.text)}<small>${tm(m.ts)}${tick}</small></div>`;
   }
   box.innerHTML = html; box.scrollTop = box.scrollHeight;
 }
@@ -599,12 +835,7 @@ async function heal() {
     if (!peer || peer.destroyed) {
       setNet(false);
       peer = await makePeer(mode === 'host' ? me.id : undefined);
-      if (peer && mode === 'host') peer.on('connection', c => {
-        c.on('data', d => hostData(c, d));
-        c.on('close', () => dropConn(c));
-        c.on('error', () => dropConn(c));
-        setTimeout(() => { if (!c._ok) try { c.close(); } catch (e) {} }, 12000);
-      });
+      if (mode === 'host') wireHostPeer(peer);
     } else if (peer.disconnected) {
       setNet(false);
       try { peer.reconnect(); } catch (e) { try { peer.destroy(); } catch (x) {} }
